@@ -191,16 +191,21 @@ def _parse_text_tool_calls(content: str) -> list[ToolCall]:
                 pass
         i += 1
 
+    _KNOWN_TOOLS = {"run_command", "read_file", "search_web"}
+
     calls: list[ToolCall] = []
     for obj in found:
         items = obj if isinstance(obj, list) else [obj]
         for item in items:
-            if isinstance(item, dict) and "name" in item and "arguments" in item:
-                calls.append(ToolCall(
-                    id=f"fallback_{item['name']}_{len(calls)}",
-                    name=item["name"],
-                    arguments=json.dumps(item["arguments"]),
-                ))
+            if not (isinstance(item, dict) and "name" in item and "arguments" in item):
+                continue
+            if item["name"] not in _KNOWN_TOOLS:
+                continue
+            calls.append(ToolCall(
+                id=f"fallback_{item['name']}_{len(calls)}",
+                name=item["name"],
+                arguments=json.dumps(item["arguments"]),
+            ))
     return calls
 
 

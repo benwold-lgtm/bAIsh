@@ -1,6 +1,7 @@
 """bAIsh interactive REPL — the main shell loop."""
 
 import os
+import stat
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -50,16 +51,7 @@ def _looks_like_nl(text: str) -> bool:
     if "=" in first and not first.startswith("-"):  # VAR=value assignment
         return False
 
-    # Let bash try to parse it — syntax errors suggest it's not a command
-    result = subprocess.run(
-        ["bash", "-n", "-c", text],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        return True  # bash can't parse it → treat as NL
-
-    # Parsed OK but looks like a sentence: 3+ words, no leading dash flags
+    # Looks like a sentence: 3+ words with no leading flags or path separators
     words = text.split()
     if len(words) >= 3:
         no_flags = not any(w.startswith("-") for w in words[:3])
@@ -68,6 +60,15 @@ def _looks_like_nl(text: str) -> bool:
             return True
 
     return False
+
+
+def _ensure_private_file(path: Path) -> None:
+    """Create file if needed and enforce 0o600 permissions."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch(exist_ok=True)
+    current = path.stat().st_mode & 0o777
+    if current != 0o600:
+        path.chmod(0o600)
 
 
 class BAIshShell:
@@ -85,9 +86,15 @@ class BAIshShell:
 
         self.agent = Agent(self.llm, self.config)
 
+        # Readline history (prompt_toolkit) — private, no sensitive content
         history_path = Path(self.config["shell"]["history_file"]).expanduser()
-        history_path.parent.mkdir(parents=True, exist_ok=True)
+        _ensure_private_file(history_path)
         self._history_path = history_path
+
+        # Audit log — separate file, also private
+        audit_path = Path(self.config["shell"].get("audit_file", "~/.baish_audit.log")).expanduser()
+        _ensure_private_file(audit_path)
+        self._audit_path = audit_path
 
         self.session = PromptSession(
             history=FileHistory(str(history_path)),
@@ -112,7 +119,7 @@ class BAIshShell:
 
     def _log(self, entry: str) -> None:
         ts = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
-        with open(self._history_path, "a") as f:
+        with open(self._audit_path, "a") as f:
             f.write(f"[{ts}] {entry}\n")
 
     # ------------------------------------------------------------------

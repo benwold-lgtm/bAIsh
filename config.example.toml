@@ -61,11 +61,17 @@ api_key  = "ollama"           # Ollama ignores this value, but the field is requ
 # =============================================================================
 
 [shell]
-# Require confirmation before executing ANY command, not just dangerous ones.
+# Require confirmation before executing ANY command or reading ANY file,
+# not just flagged dangerous ones. Useful on sensitive systems.
 confirm_all = false
 
-# Where to write the audit log of all inputs and executed commands.
+# Readline history — used by the interactive prompt for up-arrow recall.
+# Created with mode 0600 (private). Never write sensitive data here.
 history_file = "~/.baish_history"
+
+# Audit log — timestamped record of all inputs and agent actions.
+# Created with mode 0600 (private). Separate from readline history.
+audit_file = "~/.baish_audit.log"
 
 # How often (minutes) to re-gather system context (disk, memory, cwd, etc.)
 # Set to 0 to refresh on every query.
@@ -76,30 +82,34 @@ context_refresh_minutes = 5
 # =============================================================================
 
 [safety]
+# Patterns are Python regexes matched case-insensitively against the full command.
+# Use \\| to match a literal pipe character inside a regex pattern.
 dangerous_patterns = [
-    "rm -rf",
-    "dd if=",
-    "mkfs",
-    "fdisk",
-    "parted",
-    "gdisk",
-    "shutdown",
-    "reboot",
-    "halt",
-    "poweroff",
-    "systemctl stop",
-    "systemctl disable",
-    "systemctl kill",
-    "> /dev/",
-    "DROP TABLE",
-    "DROP DATABASE",
-    "TRUNCATE",
+    # Recursive deletion — catches rm -rf, rm -r, rm -Rf, etc.
+    "rm\\s+-[a-z]*r",
+    # Low-level disk / partition tools
+    "dd\\s+if=", "mkfs", "fdisk", "parted", "gdisk",
+    # Redirect into block devices (with or without space after >)
+    ">\\s*/dev/",
+    # Power / init
+    "shutdown", "reboot", "halt", "poweroff",
+    # Service disruption
+    "systemctl stop", "systemctl disable", "systemctl kill",
+    # Database nukes
+    "DROP TABLE", "DROP DATABASE", "TRUNCATE",
+    # Permission blunders
     "chmod 777",
-    "curl.*|.*sh",
-    "wget.*|.*sh",
-    "iptables -F",
-    "nft flush",
+    # Firewall flush
+    "iptables\\s+-F", "nft flush",
+    # Signal 9
     "kill -9",
+    # Pipe to shell — remote code execution via curl/wget
+    "curl.*\\|.*(ba)?sh",
+    "wget.*\\|.*(ba)?sh",
+    # Generic pipe-to-shell
+    "\\|\\s*(ba)?sh\\b",
+    # Recursive delete via find
+    "find.*-delete",
 ]
 
 # =============================================================================

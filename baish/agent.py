@@ -82,6 +82,7 @@ class Agent:
         self.llm = llm_client
         self._dangerous = config["safety"]["dangerous_patterns"]
         self._search_cfg = config["search"]
+        self._confirm_all = config["shell"].get("confirm_all", False)
 
     def run(
         self,
@@ -151,11 +152,11 @@ class Agent:
             return f"Error parsing tool arguments: {e}"
 
         if name == "run_command":
-            output, _ = run_command(args.get("command", ""), self._dangerous)
+            output, _ = run_command(args.get("command", ""), self._dangerous, self._confirm_all)
             return output
 
         if name == "read_file":
-            return read_file(args.get("path", ""))
+            return read_file(args.get("path", ""), self._confirm_all)
 
         if name == "search_web":
             return search_web(
