@@ -162,4 +162,4 @@ bAIsh/
 
 ## License
 
-MIT
+MIT + Commons Clause. You can use bAIsh freely for personal and commercial purposes, but you can't resell it as-is. See [LICENSE](LICENSE) for details.
