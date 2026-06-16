@@ -1,0 +1,116 @@
+# bAIsh Configuration Example
+# Copy to ~/.config/baish/config.toml and edit for your setup
+#
+# cp ~/bAIsh/config.example.toml ~/.config/baish/config.toml
+
+# =============================================================================
+# LLM Provider — uncomment ONE block below and remove or comment the others
+# =============================================================================
+
+# --- Ollama (local, default — works out of the box if Ollama is running) ---
+[llm]
+endpoint = "http://localhost:11434/v1"
+model    = "gemma4:26b"
+api_key  = "ollama"           # Ollama ignores this value, but the field is required
+
+# --- Ollama on a remote host (e.g., a dedicated GPU machine on LAN) ---
+# [llm]
+# endpoint = "http://gpu-node:11434/v1"
+# model    = "gemma4:26b"
+# api_key  = "ollama"
+
+# --- OpenAI (GPT-4o, GPT-4.1, etc.) ---
+# [llm]
+# endpoint = "https://api.openai.com/v1"
+# model    = "gpt-4o"
+# api_key  = "sk-..."
+
+# --- Anthropic (Claude) ---
+# Uses a separate SDK path internally; set provider = "anthropic"
+# [llm]
+# provider = "anthropic"
+# model    = "claude-sonnet-4-6"
+# api_key  = "sk-ant-..."
+
+# --- Groq (fast cloud inference, free tier available) ---
+# [llm]
+# endpoint = "https://api.groq.com/openai/v1"
+# model    = "llama-3.3-70b-versatile"
+# api_key  = "gsk_..."
+
+# --- Together.ai (cost-effective cloud, large model selection) ---
+# [llm]
+# endpoint = "https://api.together.xyz/v1"
+# model    = "meta-llama/Llama-3.3-70B-Instruct-Turbo"
+# api_key  = "..."
+
+# --- Mistral ---
+# [llm]
+# endpoint = "https://api.mistral.ai/v1"
+# model    = "mistral-large-latest"
+# api_key  = "..."
+
+# --- Azure OpenAI ---
+# [llm]
+# endpoint = "https://<your-resource>.openai.azure.com/openai/deployments/<deployment>/chat/completions?api-version=2024-02-01"
+# model    = "gpt-4o"
+# api_key  = "..."
+
+# =============================================================================
+# Shell behavior
+# =============================================================================
+
+[shell]
+# Require confirmation before executing ANY command, not just dangerous ones.
+confirm_all = false
+
+# Where to write the audit log of all inputs and executed commands.
+history_file = "~/.baish_history"
+
+# How often (minutes) to re-gather system context (disk, memory, cwd, etc.)
+# Set to 0 to refresh on every query.
+context_refresh_minutes = 5
+
+# =============================================================================
+# Safety gates — commands matching these patterns require explicit [y] confirm
+# =============================================================================
+
+[safety]
+dangerous_patterns = [
+    "rm -rf",
+    "dd if=",
+    "mkfs",
+    "fdisk",
+    "parted",
+    "gdisk",
+    "shutdown",
+    "reboot",
+    "halt",
+    "poweroff",
+    "systemctl stop",
+    "systemctl disable",
+    "systemctl kill",
+    "> /dev/",
+    "DROP TABLE",
+    "DROP DATABASE",
+    "TRUNCATE",
+    "chmod 777",
+    "curl.*|.*sh",
+    "wget.*|.*sh",
+    "iptables -F",
+    "nft flush",
+    "kill -9",
+]
+
+# =============================================================================
+# Search — used by the agent for error lookups and documentation queries
+# =============================================================================
+
+[search]
+# Web search is enabled by default using DuckDuckGo (no API key required).
+# For higher quality results or higher volume, set a Brave Search API key:
+#   https://brave.com/search/api/  (free tier: 2k queries/month)
+# When api_key is set, Brave is used instead of DuckDuckGo.
+api_key      = ""
+result_count = 5      # results returned per query
+safe_search  = "off"  # off, moderate, strict (Brave only)

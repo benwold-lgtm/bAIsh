@@ -1,0 +1,181 @@
+"""bAIsh interactive REPL — the main shell loop."""
+
+import os
+import subprocess
+from datetime import datetime
+from pathlib import Path
+
+from prompt_toolkit import PromptSession
+from prompt_toolkit.history import FileHistory
+from prompt_toolkit.formatted_text import HTML
+from prompt_toolkit.styles import Style
+
+from .config import load_config
+from .context import detect_distro, get_user_context, get_system_context, build_system_prompt
+from .llm import LLMClient
+from .agent import Agent
+
+_STYLE = Style.from_dict({
+    "ai": "#00cc44 bold",
+    "dim": "#666666",
+})
+
+# Shell built-ins and structural tokens that reliably indicate a shell command
+_SHELL_BUILTINS = frozenset([
+    "cd", "exit", "quit", "clear", "pwd", "export", "unset",
+    "source", "alias", "unalias", "help", "history",
+    "ls", "cat", "grep", "find", "awk", "sed", "curl", "wget",
+    "ssh", "scp", "rsync", "git", "docker", "kubectl", "systemctl",
+    "journalctl", "apt", "dnf", "pacman", "pip", "python3", "python",
+    "sudo", "su", "chmod", "chown", "mkdir", "rmdir", "rm", "mv", "cp",
+    "touch", "echo", "printf", "tee", "less", "more", "head", "tail",
+    "ps", "top", "htop", "kill", "pkill", "df", "du", "mount", "umount",
+    "ip", "ifconfig", "ping", "netstat", "ss", "nc", "nmap",
+])
+
+
+def _looks_like_nl(text: str) -> bool:
+    """Heuristic: return True if input reads as natural language rather than a shell command."""
+    text = text.strip()
+    if not text:
+        return False
+
+    first = text.split()[0].lower().lstrip("./")
+
+    # Definite command indicators
+    if first in _SHELL_BUILTINS:
+        return False
+    if text[0] in "$!|&;({":
+        return False
+    if "=" in first and not first.startswith("-"):  # VAR=value assignment
+        return False
+
+    # Let bash try to parse it — syntax errors suggest it's not a command
+    result = subprocess.run(
+        ["bash", "-n", "-c", text],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        return True  # bash can't parse it → treat as NL
+
+    # Parsed OK but looks like a sentence: 3+ words, no leading dash flags
+    words = text.split()
+    if len(words) >= 3:
+        no_flags = not any(w.startswith("-") for w in words[:3])
+        no_path = not any("/" in w for w in words[:2])
+        if no_flags and no_path:
+            return True
+
+    return False
+
+
+class BAIshShell:
+    def __init__(self, config_path: Path | None = None):
+        self.config = load_config(config_path)
+        self.llm = LLMClient(self.config)
+        self.conversation: list[dict] = []
+        self._dangerous_patterns: list[str] = self.config["safety"]["dangerous_patterns"]
+
+        # Gather system context once at startup
+        self.distro = detect_distro()
+        self.user_ctx = get_user_context()
+        self.system_ctx = get_system_context()
+        self.system_prompt = build_system_prompt(self.distro, self.user_ctx, self.system_ctx)
+
+        self.agent = Agent(self.llm, self.config)
+
+        history_path = Path(self.config["shell"]["history_file"]).expanduser()
+        history_path.parent.mkdir(parents=True, exist_ok=True)
+        self._history_path = history_path
+
+        self.session = PromptSession(
+            history=FileHistory(str(history_path)),
+            style=_STYLE,
+        )
+
+    # ------------------------------------------------------------------
+    # Prompt
+    # ------------------------------------------------------------------
+
+    def _prompt(self) -> HTML:
+        cwd = Path.cwd()
+        home = Path.home()
+        display = "~" + str(cwd)[len(str(home)):] if str(cwd).startswith(str(home)) else str(cwd)
+        host = self.system_ctx["hostname"]
+        user = self.user_ctx["username"]
+        return HTML(f"<ai>(AI)</ai> <dim>{user}@{host}:{display}$</dim> ")
+
+    # ------------------------------------------------------------------
+    # Audit log
+    # ------------------------------------------------------------------
+
+    def _log(self, entry: str) -> None:
+        ts = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+        with open(self._history_path, "a") as f:
+            f.write(f"[{ts}] {entry}\n")
+
+    # ------------------------------------------------------------------
+    # Agent dispatch
+    # ------------------------------------------------------------------
+
+    def _run_agent(self, user_input: str) -> None:
+        """Route a natural language query through the agentic tool-use loop."""
+        self._log(f"AGENT: {user_input}")
+        self.agent.run(user_input, self.system_prompt, self.conversation)
+
+    def _run_direct(self, command: str) -> None:
+        """Execute a shell command directly, handling cd in-process."""
+        stripped = command.strip()
+        if stripped.startswith("cd"):
+            parts = stripped.split(None, 1)
+            target = Path(parts[1]).expanduser() if len(parts) > 1 else Path.home()
+            try:
+                os.chdir(target)
+                self.user_ctx["cwd"] = str(Path.cwd())
+            except (FileNotFoundError, NotADirectoryError) as e:
+                print(f"cd: {e}")
+            return
+        subprocess.run(command, shell=True)
+
+    # ------------------------------------------------------------------
+    # Public interface (used by __main__ for one-shot mode)
+    # ------------------------------------------------------------------
+
+    def one_shot(self, query: str) -> None:
+        self._run_agent(query)
+
+    # ------------------------------------------------------------------
+    # Interactive REPL
+    # ------------------------------------------------------------------
+
+    def run(self) -> None:
+        print(
+            f"bAIsh  |  {self.distro['pretty_name']}  |  model: {self.llm.model}\n"
+            "Type in plain English or use normal shell commands. 'exit' or Ctrl-D to quit.\n"
+        )
+
+        while True:
+            try:
+                user_input = self.session.prompt(self._prompt()).strip()
+            except KeyboardInterrupt:
+                print()
+                continue
+            except EOFError:
+                print("\nExiting bAIsh.")
+                break
+
+            if not user_input:
+                continue
+
+            low = user_input.lower()
+            if low in ("exit", "quit"):
+                print("Exiting bAIsh.")
+                break
+
+            self._log(f"INPUT: {user_input}")
+
+            if _looks_like_nl(user_input):
+                self._run_agent(user_input)
+            else:
+                self._run_direct(user_input)

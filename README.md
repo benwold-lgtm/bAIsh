@@ -1,0 +1,165 @@
+# bAIsh
+
+An AI-powered Linux shell. Type plain English — bAIsh runs an agentic loop that gathers real system state, executes diagnostics, and interprets results, all from your terminal.
+
+```
+(AI) user@server:~$ my kubernetes pod keeps restarting, what's wrong?
+  $ kubectl get pods -A
+  $ kubectl describe pod api-6d4b8f9c7-xk2p9 -n production
+  $ kubectl logs api-6d4b8f9c7-xk2p9 -n production --previous
+  🔍 OOMKilled kubernetes pod memory limit
+
+The pod is being OOMKilled — it's hitting its memory limit (256Mi) and the
+kernel is terminating it. Increase the memory limit in your deployment:
+
+  resources:
+    limits:
+      memory: "512Mi"
+
+Shall I apply that change? [y/N]
+```
+
+bAIsh routes natural language to an LLM that can call three tools: `run_command`, `read_file`, and `search_web`. It works with any OpenAI-compatible endpoint (Ollama, OpenAI, Groq, Together, Mistral) or Anthropic directly.
+
+---
+
+## Requirements
+
+- Python 3.11+
+- An LLM endpoint — local [Ollama](https://ollama.com) or a cloud provider API key
+- Linux (tested on Ubuntu 24.04 and Rocky Linux 9)
+
+---
+
+## Install
+
+```bash
+git clone https://github.com/benwold/bAIsh.git
+cd bAIsh
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
+
+> **pipx** users (recommended for CLI tools):
+> ```bash
+> pipx install git+https://github.com/benwold/bAIsh.git
+> ```
+
+---
+
+## Configure
+
+Copy the example config and edit it for your setup:
+
+```bash
+mkdir -p ~/.config/baish
+cp config.example.toml ~/.config/baish/config.toml
+$EDITOR ~/.config/baish/config.toml
+```
+
+The only required section is `[llm]`. The defaults in `config.example.toml` point at a local Ollama instance — change the endpoint and model to match what you have.
+
+### Minimal config (local Ollama)
+
+```toml
+[llm]
+endpoint = "http://localhost:11434/v1"
+model    = "qwen2.5-coder:32b"
+api_key  = "ollama"
+```
+
+### Remote GPU / other providers
+
+See [config.example.toml](config.example.toml) for ready-to-uncomment examples:
+Ollama remote, OpenAI, Anthropic, Groq, Together.ai, Mistral, Azure OpenAI.
+
+---
+
+## Usage
+
+### Interactive shell
+
+```bash
+source venv/bin/activate
+python3 -m baish
+```
+
+The prompt looks like a normal shell. Type plain English or normal shell commands — bAIsh detects which is which.
+
+```
+(AI) user@server:~$ show me what's eating disk space under /var
+(AI) user@server:~$ ls -lh /var/log          # direct commands pass through as-is
+(AI) user@server:~$ exit
+```
+
+### One-shot mode
+
+```bash
+python3 -m baish "what processes are using the most memory?"
+```
+
+---
+
+## How it works
+
+1. **NL detection** — bAIsh checks if input looks like natural language or a shell command. Shell commands pass through directly. Natural language goes to the agent.
+
+2. **Agentic loop** — the LLM is given three tools and loops until it has a complete answer:
+   - `run_command` — runs a shell command, captures output
+   - `read_file` — reads a file (configs, logs, manifests)
+   - `search_web` — searches the web for error strings, docs, known issues
+
+3. **Safety gates** — commands matching dangerous patterns (`rm -rf`, `mkfs`, `DROP TABLE`, etc.) are shown to the user for explicit confirmation before running. Read-only diagnostics run automatically.
+
+4. **Context** — at startup, bAIsh captures OS, kernel, hostname, memory, disk, load, user, groups, sudo capability, and current working directory. This is included in the system prompt so the LLM always knows where it is.
+
+---
+
+## Web search
+
+Web search works out of the box via **DuckDuckGo** — no API key needed.
+
+For higher-quality results or higher query volume, add a [Brave Search API](https://brave.com/search/api/) key to your config (free tier: 2,000 queries/month). When a Brave key is present, bAIsh uses Brave instead of DuckDuckGo automatically.
+
+```toml
+[search]
+api_key = "BSA..."   # omit or leave blank to use DuckDuckGo
+```
+
+---
+
+## Safety
+
+- Runs as the current user — no privilege escalation
+- Every command is visible before it runs (`$ command` printed to terminal)
+- Dangerous operations require explicit `[y]` confirmation
+- All inputs and executed commands are logged to `~/.baish_history`
+- The LLM is instructed not to exceed the user's permission level
+
+Dangerous pattern list is configurable in `config.toml` under `[safety]`.
+
+---
+
+## Project structure
+
+```
+bAIsh/
+├── baish/
+│   ├── __main__.py     # CLI entry point (one-shot and interactive modes)
+│   ├── shell.py        # REPL loop, NL detection, prompt_toolkit session
+│   ├── agent.py        # Agentic tool-use loop, tool schemas
+│   ├── tools.py        # run_command, read_file, search_web implementations
+│   ├── llm.py          # LLM client — OpenAI-compat + Anthropic adapters
+│   ├── context.py      # System context gathering, system prompt builder
+│   ├── config.py       # Config loader (~/.config/baish/config.toml)
+│   └── safety.py       # Dangerous command pattern matching
+├── config.example.toml # Annotated config with all provider examples
+└── requirements.txt
+```
+
+---
+
+## License
+
+MIT
