@@ -1,4 +1,4 @@
-# bAIsh
+# bAIsh — Ben's AI Shell
 
 An AI-powered Linux shell. Type plain English — bAIsh runs an agentic loop that gathers real system state, executes diagnostics, and interprets results, all from your terminal.
 
