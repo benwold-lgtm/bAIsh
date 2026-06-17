@@ -164,12 +164,21 @@ class Agent:
 
             # Execute each requested tool and feed results back
             for tc in response.tool_calls:
-                result = self._dispatch(tc.name, tc.arguments)
-                conversation.append({
-                    "role": "tool",
-                    "tool_call_id": tc.id,
-                    "content": result,
-                })
+                try:
+                    result = self._dispatch(tc.name, tc.arguments)
+                    conversation.append({
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": result,
+                    })
+                except Exception as e:
+                    error_msg = f"Tool execution error: {e}"
+                    print(f"\n⚠  {error_msg}")
+                    conversation.append({
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": error_msg,
+                    })
 
         msg = "[Agent stopped — reached maximum iterations without a conclusion.]"
         print(msg)

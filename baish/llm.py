@@ -191,7 +191,7 @@ def _parse_text_tool_calls(content: str) -> list[ToolCall]:
                 pass
         i += 1
 
-    _KNOWN_TOOLS = {"run_command", "read_file", "search_web"}
+    _KNOWN_TOOLS = {"run_command", "read_file", "search_web", "ssh_command"}
 
     calls: list[ToolCall] = []
     for obj in found:
