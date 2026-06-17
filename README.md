@@ -19,7 +19,7 @@ kernel is terminating it. Increase the memory limit in your deployment:
 Shall I apply that change? [y/N]
 ```
 
-bAIsh routes natural language to an LLM that can call three tools: `run_command`, `read_file`, and `search_web`. It works with any OpenAI-compatible endpoint (Ollama, OpenAI, Groq, Together, Mistral) or Anthropic directly.
+bAIsh routes natural language to an LLM that can call four tools: `run_command`, `read_file`, `search_web`, and `ssh_command`. It works with any OpenAI-compatible endpoint (Ollama, OpenAI, Groq, Together, Mistral) or Anthropic directly.
 
 ---
 
@@ -105,14 +105,60 @@ python3 -m baish "what processes are using the most memory?"
 
 1. **NL detection** — bAIsh checks if input looks like natural language or a shell command. Shell commands pass through directly. Natural language goes to the agent.
 
-2. **Agentic loop** — the LLM is given three tools and loops until it has a complete answer:
-   - `run_command` — runs a shell command, captures output
+2. **Agentic loop** — the LLM is given four tools and loops until it has a complete answer:
+   - `run_command` — runs a shell command on the local machine
    - `read_file` — reads a file (configs, logs, manifests)
    - `search_web` — searches the web for error strings, docs, known issues
+   - `ssh_command` — executes commands on remote nodes via SSH
 
 3. **Safety gates** — commands matching dangerous patterns (`rm -rf`, `mkfs`, `DROP TABLE`, etc.) are shown to the user for explicit confirmation before running. Read-only diagnostics run automatically.
 
 4. **Context** — at startup, bAIsh captures OS, kernel, hostname, memory, disk, load, user, groups, sudo capability, and current working directory. This is included in the system prompt so the LLM always knows where it is.
+
+---
+
+## Remote SSH Access
+
+Query remote nodes using the `@hostname` syntax. bAIsh will SSH into the host and execute diagnostics, then report back.
+
+```bash
+(AI) user@localhost:~$ @gpu-node what's consuming the most CPU?
+  $ user@192.0.2.10: ps aux --sort=-%cpu | head -n 5
+
+The process consuming the most CPU is:
+- nvidia-smi (4.2% CPU) — GPU monitoring daemon
+```
+
+### Setup
+
+bAIsh uses SSH key-based authentication (secure and automation-friendly). Ensure your SSH key is set up:
+
+```bash
+ssh-copy-id -i ~/.ssh/id_ed25519 user@gpu-node
+```
+
+### Configuration (optional)
+
+Pre-configure remote hosts in your config for shorthand access:
+
+```toml
+[ssh]
+timeout_minutes = 5
+
+[ssh.hosts]
+gpu-node = { host = "192.0.2.10", user = "user", key = "~/.ssh/id_ed25519" }
+prod_api = { host = "api.prod.internal", user = "ubuntu" }
+```
+
+Then use:
+```bash
+(AI) user@localhost:~$ @gpu-node show me the disk usage
+(AI) user@localhost:~$ @prod_api is the API service running?
+```
+
+Without pre-configuration, you'll be prompted for a username interactively.
+
+For detailed SSH setup, configuration, and troubleshooting, see [SSH.md](SSH.md).
 
 ---
 
@@ -149,12 +195,13 @@ bAIsh/
 │   ├── __main__.py     # CLI entry point (one-shot and interactive modes)
 │   ├── shell.py        # REPL loop, NL detection, prompt_toolkit session
 │   ├── agent.py        # Agentic tool-use loop, tool schemas
-│   ├── tools.py        # run_command, read_file, search_web implementations
+│   ├── tools.py        # run_command, read_file, search_web, ssh_command implementations
 │   ├── llm.py          # LLM client — OpenAI-compat + Anthropic adapters
 │   ├── context.py      # System context gathering, system prompt builder
 │   ├── config.py       # Config loader (~/.config/baish/config.toml)
 │   └── safety.py       # Dangerous command pattern matching
 ├── config.example.toml # Annotated config with all provider examples
+├── SSH.md              # Detailed SSH remote access guide
 └── requirements.txt
 ```
 
