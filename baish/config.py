@@ -60,6 +60,10 @@ DEFAULTS: dict = {
     "safety": {
         "dangerous_patterns": DANGEROUS_PATTERNS,
     },
+    "ssh": {
+        "timeout_minutes": 5,
+        "hosts": {},
+    },
 }
 
 

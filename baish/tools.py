@@ -1,13 +1,17 @@
 """Tool implementations — the actual functions the agent can call."""
 
 import subprocess
+import time
 from pathlib import Path
+from datetime import datetime, timedelta
+from typing import Optional
 
 import requests
 
 MAX_OUTPUT_BYTES  = 20_000   # ~5k tokens — cap command output fed back to LLM
 MAX_FILE_BYTES    = 32_000   # ~8k tokens — cap file contents
 MAX_SNIPPET_CHARS = 300      # per search result — limits prompt-injection surface
+SSH_TIMEOUT_MINUTES = 5      # Keep SSH connections alive for this many minutes
 
 # Paths where a silent read could exfiltrate credentials or private keys.
 _SENSITIVE_PREFIXES: tuple[Path, ...] = (
@@ -23,6 +27,40 @@ _SENSITIVE_FILENAMES: frozenset[str] = frozenset({
     ".netrc", ".env", "credentials",
     "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
 })
+
+
+class _SSHAuthCache:
+    """Cache recent SSH authentications to avoid repeated tests within timeout window."""
+
+    def __init__(self, timeout_minutes: int = SSH_TIMEOUT_MINUTES):
+        self.timeout = timedelta(minutes=timeout_minutes)
+        self.verified_hosts = {}  # key: (host, user) -> timestamp of last successful auth
+
+    def is_recently_verified(self, host: str, user: str) -> bool:
+        """Check if we've recently authenticated to this host."""
+        key = (host, user)
+        if key not in self.verified_hosts:
+            return False
+        if datetime.now() - self.verified_hosts[key] < self.timeout:
+            return True
+        # Entry expired, remove it
+        del self.verified_hosts[key]
+        return False
+
+    def mark_verified(self, host: str, user: str) -> None:
+        """Mark a host as recently verified."""
+        self.verified_hosts[(host, user)] = datetime.now()
+
+    def clear_expired(self) -> None:
+        """Remove expired cache entries."""
+        now = datetime.now()
+        expired = [k for k, ts in self.verified_hosts.items() if now - ts >= self.timeout]
+        for k in expired:
+            del self.verified_hosts[k]
+
+
+# Global SSH authentication cache
+_ssh_auth_cache = _SSHAuthCache()
 
 
 def run_command(
@@ -64,6 +102,152 @@ def run_command(
         output = output[:MAX_OUTPUT_BYTES] + f"\n[... output truncated at {MAX_OUTPUT_BYTES} bytes ...]"
 
     return output or "(no output)", True
+
+
+def ssh_command(
+    host: str,
+    command: str,
+    user: Optional[str] = None,
+    key_path: Optional[str] = None,
+    ssh_hosts_config: dict = None,
+    dangerous_patterns: list[str] = None,
+    confirm_all: bool = False,
+    audit_log_fn=None,
+) -> tuple[str, bool]:
+    """
+    Execute a command on a remote host via SSH.
+
+    Args:
+        host: Hostname or IP address
+        command: Shell command to execute remotely
+        user: SSH username (optional, will prompt if not provided)
+        key_path: Path to SSH private key (optional)
+        ssh_hosts_config: Dict of pre-configured hosts from config
+        dangerous_patterns: List of dangerous command patterns
+        confirm_all: Confirm all commands before running
+        audit_log_fn: Function to call for audit logging
+
+    Returns:
+        (output, success) tuple
+    """
+    ssh_hosts_config = ssh_hosts_config or {}
+    dangerous_patterns = dangerous_patterns or []
+
+    # Look up in pre-configured hosts if not provided
+    if host in ssh_hosts_config:
+        host_cfg = ssh_hosts_config[host]
+        if not user:
+            user = host_cfg.get("user")
+        if not key_path:
+            key_path = host_cfg.get("key")
+        host = host_cfg.get("host", host)  # Allow aliasing
+
+    # Prompt for username if still not provided
+    if not user:
+        try:
+            user = input(f"SSH username for {host}: ").strip()
+        except (KeyboardInterrupt, EOFError):
+            msg = "User cancelled SSH connection."
+            if audit_log_fn:
+                audit_log_fn(f"SSH_CANCELLED: {host}")
+            return msg, False
+
+        if not user:
+            msg = "Username required."
+            if audit_log_fn:
+                audit_log_fn(f"SSH_FAILED: {host} — no username provided")
+            return msg, False
+
+    # Check for dangerous patterns
+    from .safety import check_command
+    dangers = check_command(command, dangerous_patterns)
+    needs_confirm = bool(dangers) or confirm_all
+
+    if needs_confirm:
+        if dangers:
+            print(f"\n⚠  Agent wants to run a flagged command on {user}@{host}:")
+            print(f"   {command}")
+            for d in dangers:
+                print(f"   [{d}]")
+        else:
+            print(f"\n  Agent wants to run on {user}@{host}: {command}")
+        try:
+            answer = input("Allow? [y/N] ").strip().lower()
+        except (KeyboardInterrupt, EOFError):
+            msg = "User cancelled."
+            if audit_log_fn:
+                audit_log_fn(f"SSH_CANCELLED: {user}@{host}")
+            return msg, False
+        if answer != "y":
+            msg = "User declined to run this command."
+            if audit_log_fn:
+                audit_log_fn(f"SSH_DECLINED: {user}@{host} — {command}")
+            return msg, False
+    else:
+        print(f"  $ {user}@{host}: {command}")
+
+    # Build SSH command arguments
+    ssh_args = ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"]
+    if key_path:
+        key_expanded = Path(key_path).expanduser()
+        if not key_expanded.exists():
+            msg = f"SSH key not found: {key_path}"
+            if audit_log_fn:
+                audit_log_fn(f"SSH_FAILED: {user}@{host} — {msg}")
+            return msg, False
+        ssh_args.extend(["-i", str(key_expanded)])
+
+    # Test connectivity if we haven't recently verified this host
+    if not _ssh_auth_cache.is_recently_verified(host, user):
+        test_cmd = ["ssh"] + ssh_args + [f"{user}@{host}", "echo 'SSH test'"]
+        try:
+            result = subprocess.run(test_cmd, capture_output=True, text=True, timeout=5)
+            if result.returncode != 0:
+                stderr = result.stderr.lower()
+                if "permission denied" in stderr or "authentication failed" in stderr:
+                    msg = f"SSH authentication failed for {user}@{host}"
+                else:
+                    msg = f"SSH connection failed: {result.stderr.strip()}"
+                if audit_log_fn:
+                    audit_log_fn(f"SSH_FAILED: {user}@{host} — {msg}")
+                return msg, False
+            # Auth successful, mark it
+            _ssh_auth_cache.mark_verified(host, user)
+        except subprocess.TimeoutExpired:
+            msg = f"SSH connection to {user}@{host} timed out"
+            if audit_log_fn:
+                audit_log_fn(f"SSH_FAILED: {user}@{host} — {msg}")
+            return msg, False
+        except Exception as e:
+            msg = f"SSH connection error: {e}"
+            if audit_log_fn:
+                audit_log_fn(f"SSH_FAILED: {user}@{host} — {str(e)}")
+            return msg, False
+
+    # Execute command via SSH
+    try:
+        cmd = ["ssh"] + ssh_args + [f"{user}@{host}", command]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        output = (result.stdout + result.stderr).strip()
+
+        if len(output) > MAX_OUTPUT_BYTES:
+            output = output[:MAX_OUTPUT_BYTES] + f"\n[... output truncated at {MAX_OUTPUT_BYTES} bytes ...]"
+
+        if audit_log_fn:
+            audit_log_fn(f"SSH_RAN: {user}@{host} — {command}")
+
+        return output or "(no output)", True
+
+    except subprocess.TimeoutExpired:
+        msg = f"Remote command timed out on {user}@{host}"
+        if audit_log_fn:
+            audit_log_fn(f"SSH_TIMEOUT: {user}@{host} — {command}")
+        return msg, False
+    except Exception as e:
+        msg = f"SSH command execution failed: {e}"
+        if audit_log_fn:
+            audit_log_fn(f"SSH_ERROR: {user}@{host} — {str(e)}")
+        return msg, False
 
 
 def read_file(path: str, confirm_all: bool = False) -> str:

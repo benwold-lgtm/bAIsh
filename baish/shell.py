@@ -5,6 +5,7 @@ import stat
 import subprocess
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.history import FileHistory
@@ -33,6 +34,26 @@ _SHELL_BUILTINS = frozenset([
     "ps", "top", "htop", "kill", "pkill", "df", "du", "mount", "umount",
     "ip", "ifconfig", "ping", "netstat", "ss", "nc", "nmap",
 ])
+
+
+def _extract_ssh_host(text: str) -> tuple[str, Optional[str]]:
+    """
+    Extract @hostname prefix from input.
+    Returns (remaining_text, hostname).
+    Example: "@gpu-node what's my CPU?" -> ("what's my CPU?", "gpu-node")
+    """
+    text = text.strip()
+    if text.startswith("@"):
+        parts = text.split(None, 1)
+        if len(parts) == 2:
+            hostname = parts[0][1:]  # Remove the @ prefix
+            remaining = parts[1]
+            return remaining, hostname
+        elif len(parts) == 1:
+            # Just "@hostname" with no query
+            hostname = parts[0][1:]
+            return "", hostname
+    return text, None
 
 
 def _looks_like_nl(text: str) -> bool:
@@ -84,7 +105,7 @@ class BAIshShell:
         self.system_ctx = get_system_context()
         self.system_prompt = build_system_prompt(self.distro, self.user_ctx, self.system_ctx)
 
-        self.agent = Agent(self.llm, self.config)
+        self.agent = Agent(self.llm, self.config, audit_log_fn=self._log)
 
         # Readline history (prompt_toolkit) — private, no sensitive content
         history_path = Path(self.config["shell"]["history_file"]).expanduser()
@@ -128,8 +149,23 @@ class BAIshShell:
 
     def _run_agent(self, user_input: str) -> None:
         """Route a natural language query through the agentic tool-use loop."""
+        # Check for @hostname prefix
+        query, ssh_host = _extract_ssh_host(user_input)
+
+        if not query:
+            print("No query provided after @hostname.")
+            return
+
         self._log(f"AGENT: {user_input}")
-        self.agent.run(user_input, self.system_prompt, self.conversation)
+
+        # If remote host specified, inject context into the query
+        if ssh_host:
+            context = f"[Execute this query on remote host: {ssh_host}]\n"
+            augmented_query = context + query
+        else:
+            augmented_query = query
+
+        self.agent.run(augmented_query, self.system_prompt, self.conversation)
 
     def _run_direct(self, command: str) -> None:
         """Execute a shell command directly, handling cd in-process."""

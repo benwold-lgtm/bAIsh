@@ -2,7 +2,7 @@
 
 import json
 
-from .tools import run_command, read_file, search_web
+from .tools import run_command, read_file, search_web, ssh_command
 
 MAX_ITERATIONS = 10
 
@@ -74,15 +74,46 @@ TOOL_SCHEMAS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "ssh_command",
+            "description": (
+                "Execute a command on a remote host via SSH. Use this when the user "
+                "queries about a remote node or system. When executing multiple commands, "
+                "the SSH connection will remain open for 5 minutes to avoid reconnection overhead."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "host": {
+                        "type": "string",
+                        "description": "Hostname, DNS name, or IP address of the remote node.",
+                    },
+                    "command": {
+                        "type": "string",
+                        "description": "The shell command to execute on the remote host.",
+                    },
+                    "user": {
+                        "type": "string",
+                        "description": "SSH username (optional, will prompt if not provided).",
+                    },
+                },
+                "required": ["host", "command"],
+            },
+        },
+    },
 ]
 
 
 class Agent:
-    def __init__(self, llm_client, config: dict):
+    def __init__(self, llm_client, config: dict, audit_log_fn=None):
         self.llm = llm_client
         self._dangerous = config["safety"]["dangerous_patterns"]
         self._search_cfg = config["search"]
         self._confirm_all = config["shell"].get("confirm_all", False)
+        self._ssh_hosts = config.get("ssh", {}).get("hosts", {})
+        self._audit_log = audit_log_fn
 
     def run(
         self,
@@ -165,5 +196,17 @@ class Agent:
                 self._search_cfg.get("result_count", 5),
                 self._search_cfg.get("safe_search", "off"),
             )
+
+        if name == "ssh_command":
+            output, _ = ssh_command(
+                host=args.get("host", ""),
+                command=args.get("command", ""),
+                user=args.get("user"),
+                ssh_hosts_config=self._ssh_hosts,
+                dangerous_patterns=self._dangerous,
+                confirm_all=self._confirm_all,
+                audit_log_fn=self._audit_log,
+            )
+            return output
 
         return f"Unknown tool: {name}"

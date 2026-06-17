@@ -124,3 +124,26 @@ dangerous_patterns = [
 api_key      = ""
 result_count = 5      # results returned per query
 safe_search  = "off"  # off, moderate, strict (Brave only)
+
+# =============================================================================
+# SSH — remote node access via natural language queries
+# =============================================================================
+
+[ssh]
+# How long (minutes) to keep SSH connections alive between queries.
+# Set to 0 to close immediately after each command.
+timeout_minutes = 5
+
+# Pre-configured remote hosts (optional).
+# Allows shorthand: "@gpu-node what's the CPU usage?" instead of full hostname.
+# If not configured here, you'll be prompted for username and SSH will use
+# your default SSH key (~/.ssh/id_rsa). You can also specify a custom key.
+#
+# Example:
+# [ssh.hosts]
+# gpu-node = { host = "192.0.2.10", user = "user", key = "~/.ssh/id_rsa" }
+# prod_api = { host = "api.prod.internal", user = "ubuntu" }  # uses default key
+#
+# Then use in bAIsh:
+#   (AI) user@host:~$ @gpu-node what processes are running?
+#   (AI) user@host:~$ @prod_api show me the logs
