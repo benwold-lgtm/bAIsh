@@ -122,8 +122,8 @@ python3 -m baish "what processes are using the most memory?"
 Query remote nodes using the `@hostname` syntax. bAIsh will SSH into the host and execute diagnostics, then report back.
 
 ```bash
-(AI) user@localhost:~$ @gpu-node what's consuming the most CPU?
-  $ user@192.0.2.10: ps aux --sort=-%cpu | head -n 5
+(AI) user@local-machine:~$ @gpu-node what's consuming the most CPU?
+  $ user@gpu-node: ps aux --sort=-%cpu | head -n 5
 
 The process consuming the most CPU is:
 - nvidia-smi (4.2% CPU) — GPU monitoring daemon
@@ -146,14 +146,14 @@ Pre-configure remote hosts in your config for shorthand access:
 timeout_minutes = 5
 
 [ssh.hosts]
-gpu-node = { host = "192.0.2.10", user = "user", key = "~/.ssh/id_ed25519" }
-prod_api = { host = "api.prod.internal", user = "ubuntu" }
+gpu-node = { host = "remote-gpu.example.com", user = "user", key = "~/.ssh/id_ed25519" }
+api-server = { host = "api.example.com", user = "deploy" }
 ```
 
 Then use:
 ```bash
-(AI) user@localhost:~$ @gpu-node show me the disk usage
-(AI) user@localhost:~$ @prod_api is the API service running?
+(AI) user@local-machine:~$ @gpu-node show me the disk usage
+(AI) user@local-machine:~$ @api-server is the API service running?
 ```
 
 Without pre-configuration, you'll be prompted for a username interactively.

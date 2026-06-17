@@ -7,11 +7,11 @@ bAIsh can now execute commands on remote hosts via SSH and gather information us
 ## Basic Usage
 
 ```bash
-# Query a remote node by IP or DNS name
-(AI) user@localhost:~$ @192.0.2.10 what's consuming the most CPU?
-(AI) user@localhost:~$ @gpu-node show me the top 5 processes by memory
+# Query a remote node by hostname or IP
+(AI) user@local-machine:~$ @gpu-node what's consuming the most CPU?
+(AI) user@local-machine:~$ @api-server show me the top 5 processes by memory
 
-# Uses your local SSH key (~/.ssh/id_rsa)
+# Uses your local SSH key (~/.ssh/id_ed25519 or ~/.ssh/id_rsa)
 # Prompts for username if not pre-configured
 ```
 
@@ -23,11 +23,11 @@ Ensure you have SSH key-based authentication set up. bAIsh requires public-key a
 
 ```bash
 # Generate a key if needed
-ssh-keygen -t ed25519 -f ~/.ssh/id_rsa
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519
 
 # Copy key to remote hosts
-ssh-copy-id -i ~/.ssh/id_rsa user@gpu-node
-ssh-copy-id -i ~/.ssh/id_rsa user@api.prod.internal
+ssh-copy-id -i ~/.ssh/id_ed25519 user@gpu-node
+ssh-copy-id -i ~/.ssh/id_ed25519 user@api-server
 ```
 
 ### 2. Configure Pre-Known Hosts (Optional)
@@ -37,20 +37,20 @@ Add shorthand aliases in `~/.config/baish/config.toml`:
 ```toml
 [ssh.hosts]
 # Shorthand "gpu-node" → maps to specific host, user, and key
-gpu-node = { host = "192.0.2.10", user = "user", key = "~/.ssh/id_rsa" }
+gpu-node = { host = "gpu.example.com", user = "user", key = "~/.ssh/id_ed25519" }
 
 # Another example with default SSH key
-prod_api = { host = "api.prod.internal", user = "ubuntu" }
+api-server = { host = "api.example.com", user = "deploy" }
 
-# Remote Ollama instance
-ollama_gpu = { host = "gpu-node", user = "user", key = "~/.ssh/gpu_key" }
+# Remote inference server
+inference-server = { host = "inference.example.com", user = "mlops", key = "~/.ssh/ml_key" }
 ```
 
 Then use simple shorthand:
 
 ```bash
-(AI) user@localhost:~$ @gpu-node what's the free disk space?
-(AI) user@localhost:~$ @prod_api show me recent error logs
+(AI) user@local-machine:~$ @gpu-node what's the free disk space?
+(AI) user@local-machine:~$ @api-server show me recent error logs
 ```
 
 ### 3. Connection Pooling
@@ -96,17 +96,17 @@ ssh-keygen -t ed25519 -f ~/.ssh/baish_prod -C "bAIsh prod key"
 
 # Add to your config:
 # [ssh.hosts]
-# dev_cluster = { host = "dev.internal", user = "ubuntu", key = "~/.ssh/baish_dev" }
-# prod_api = { host = "prod.internal", user = "readonly", key = "~/.ssh/baish_prod" }
+# dev-cluster = { host = "dev.example.com", user = "deploy", key = "~/.ssh/baish_dev" }
+# prod-api = { host = "prod.example.com", user = "readonly", key = "~/.ssh/baish_prod" }
 ```
 
 ## Troubleshooting
 
 ### "SSH authentication failed"
 
-- Verify your SSH key is in `~/.ssh/id_rsa` (or configured in `config.toml`)
+- Verify your SSH key is in `~/.ssh/id_ed25519` or `~/.ssh/id_rsa` (or configured in `config.toml`)
 - Check remote host has your public key in `~/.ssh/authorized_keys`
-- Test manually: `ssh user@host "echo test"`
+- Test manually: `ssh user@remote-host "echo test"`
 
 ### "User cancelled SSH connection"
 
@@ -127,7 +127,7 @@ Default timeout is 5 minutes. Set `timeout_minutes = 1` for faster cleanup.
 ### Check CPU on a remote node
 
 ```
-(AI) user@localhost:~$ @gpu-node what's the average CPU usage?
+(AI) user@local-machine:~$ @gpu-node what's the average CPU usage?
 
 [Execute this query on remote host: gpu-node]
 
@@ -145,8 +145,8 @@ The average CPU usage on gpu-node is around 15%, with:
 ### Compare metrics across nodes
 
 ```
-(AI) user@localhost:~$ @gpu-node show me free disk space
-(AI) user@localhost:~$ @prod_api show me free disk space
+(AI) user@local-machine:~$ @gpu-node show me free disk space
+(AI) user@local-machine:~$ @api-server show me free disk space
 
 # Both commands execute via SSH and return results for comparison
 ```
@@ -154,13 +154,13 @@ The average CPU usage on gpu-node is around 15%, with:
 ### Monitor a production service
 
 ```
-(AI) user@localhost:~$ @prod_api is the API service running?
+(AI) user@local-machine:~$ @api-server is the API service running?
 
-[Execute this query on remote host: prod_api]
+[Execute this query on remote host: api-server]
 
-SSH username for prod_api: ubuntu
+SSH username for api-server: deploy
 
-  $ ubuntu@prod_api: systemctl status api
+  $ deploy@api-server: systemctl status api
 
 The API service is running normally:
 - Status: active (running)
