@@ -82,8 +82,8 @@ def run_command(
         if dangers:
             print(f"\n⚠  Agent wants to run a flagged command:")
             print(f"   {command}")
-            for d in dangers:
-                print(f"   [{d}]")
+            for reason in dangers:
+                print(f"   ↳ {reason}")
         else:
             print(f"\n  Agent wants to run: {command}")
         try:
@@ -169,8 +169,8 @@ def ssh_command(
             if dangers:
                 print(f"\n⚠  Agent wants to run a flagged command on {user}@{host}:")
                 print(f"   {command}")
-                for d in dangers:
-                    print(f"   [{d}]")
+                for reason in dangers:
+                    print(f"   ↳ {reason}")
             else:
                 print(f"\n  Agent wants to run on {user}@{host}: {command}")
             try:

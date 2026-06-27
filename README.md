@@ -179,11 +179,11 @@ api_key = "BSA..."   # omit or leave blank to use DuckDuckGo
 
 - Runs as the current user — no privilege escalation
 - Every command is visible before it runs (`$ command` printed to terminal)
-- Dangerous operations require explicit `[y]` confirmation
+- Dangerous operations require explicit `[y]` confirmation, with a plain-language reason for *why* the command is flagged (e.g. “Recursive or forced delete — can permanently erase files and folders”)
 - All inputs and executed commands are logged to `~/.baish_history`
 - The LLM is instructed not to exceed the user's permission level
 
-Dangerous pattern list is configurable in `config.toml` under `[safety]`.
+Detection targets the operation regardless of flag spelling (`rm -rf`, `rm --recursive --force`, …). Add your own rules with `extra_dangerous_patterns` in `config.toml` — they’re appended to the built-ins, never replacing them. See [config.example.toml](config.example.toml).
 
 ---
 

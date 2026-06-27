@@ -82,35 +82,24 @@ context_refresh_minutes = 5
 # =============================================================================
 
 [safety]
-# Patterns are Python regexes matched case-insensitively against the full command.
-# Use \\| to match a literal pipe character inside a regex pattern.
-dangerous_patterns = [
-    # Recursive deletion — catches rm -rf, rm -r, rm -Rf, etc.
-    "rm\\s+-[a-z]*r",
-    # Low-level disk / partition tools
-    "dd\\s+if=", "mkfs", "fdisk", "parted", "gdisk",
-    # Redirect into block devices (with or without space after >)
-    ">\\s*/dev/",
-    # Power / init
-    "shutdown", "reboot", "halt", "poweroff",
-    # Service disruption
-    "systemctl stop", "systemctl disable", "systemctl kill",
-    # Database nukes
-    "DROP TABLE", "DROP DATABASE", "TRUNCATE",
-    # Permission blunders
-    "chmod 777",
-    # Firewall flush
-    "iptables\\s+-F", "nft flush",
-    # Signal 9
-    "kill -9",
-    # Pipe to shell — remote code execution via curl/wget
-    "curl.*\\|.*(ba)?sh",
-    "wget.*\\|.*(ba)?sh",
-    # Generic pipe-to-shell
-    "\\|\\s*(ba)?sh\\b",
-    # Recursive delete via find
-    "find.*-delete",
-]
+# Dangerous commands require an explicit [y] confirmation and are shown with a
+# plain-language reason (e.g. "Recursive or forced delete — can permanently
+# erase files and folders"). A sensible set is built in — recursive/forced
+# deletes, disk formatting & partitioning, writing to /dev, power/reboot,
+# stopping services, database drops, chmod 777, firewall flush, kill -9,
+# pipe-to-shell, fork bombs, find -delete, and eval — so you don't need to
+# configure anything here.
+#
+# Add your OWN rules without losing the built-ins (recommended). Custom rules
+# are matched case-insensitively against the full command and shown with a
+# generic reason. Use \| for a literal pipe.
+# extra_dangerous_patterns = [
+#     "terraform\s+destroy",
+#     "ansible-playbook .* -t destroy",
+# ]
+#
+# Advanced: set the `dangerous_patterns` key instead to fully replace the
+# built-in list (you lose the defaults).
 
 # =============================================================================
 # Search — used by the agent for error lookups and documentation queries
