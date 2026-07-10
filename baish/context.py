@@ -103,9 +103,10 @@ USER:
   Sudo:   {sudo_note}
 
 TOOLS AVAILABLE:
-  run_command(command)  — Run a shell command and see its output. Use freely for diagnostics.
-  read_file(path)       — Read a file (config, log, manifest, etc.).
-  search_web(query)     — Search the web. Use for unfamiliar errors or current documentation.
+  run_command(command)      — Run a shell command and see its output. Use freely for diagnostics.
+  read_file(path)           — Read a file (config, log, manifest, etc.).
+  search_web(query)         — Search the web. Use for unfamiliar errors or current documentation.
+  ssh_command(host, command) — Run a command on a remote host via SSH (used for @hostname queries).
 
 HOW TO BEHAVE:
 - Always use tools to gather real system state before answering. Do not guess or assume.

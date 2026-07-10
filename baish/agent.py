@@ -58,9 +58,10 @@ TOOL_SCHEMAS = [
         "function": {
             "name": "search_web",
             "description": (
-                "Search the web via Brave Search. Use when you encounter an unfamiliar "
-                "error message, need current documentation, or want to check for known "
-                "issues. Include exact error strings and version numbers in the query."
+                "Search the web (Brave Search when an API key is configured, DuckDuckGo "
+                "otherwise). Use when you encounter an unfamiliar error message, need "
+                "current documentation, or want to check for known issues. Include exact "
+                "error strings and version numbers in the query."
             ),
             "parameters": {
                 "type": "object",
@@ -80,8 +81,9 @@ TOOL_SCHEMAS = [
             "name": "ssh_command",
             "description": (
                 "Execute a command on a remote host via SSH. Use this when the user "
-                "queries about a remote node or system. When executing multiple commands, "
-                "the SSH connection will remain open for 5 minutes to avoid reconnection overhead."
+                "queries about a remote node or system. Each command runs over a fresh "
+                "SSH process; a successful authentication is remembered briefly so "
+                "repeated commands to the same host skip the connection pre-check."
             ),
             "parameters": {
                 "type": "object",
@@ -112,7 +114,8 @@ class Agent:
         self._dangerous = config["safety"]["dangerous_patterns"]
         self._search_cfg = config["search"]
         self._confirm_all = config["shell"].get("confirm_all", False)
-        self._ssh_hosts = config.get("ssh", {}).get("hosts", {})
+        self._ssh_cfg = config.get("ssh", {})
+        self._ssh_hosts = self._ssh_cfg.get("hosts", {})
         self._audit_log = audit_log_fn
 
     def run(
@@ -132,7 +135,24 @@ class Agent:
         conversation.append({"role": "user", "content": user_input})
 
         for iteration in range(MAX_ITERATIONS):
-            response = self.llm.query_with_tools(system_prompt, conversation, TOOL_SCHEMAS)
+            try:
+                response = self.llm.query_with_tools(system_prompt, conversation, TOOL_SCHEMAS)
+            except Exception as e:
+                # The endpoint being down / model missing is the most common
+                # first-run failure — explain it instead of dumping a traceback.
+                where = getattr(self.llm, "endpoint", None) or "the configured provider"
+                msg = (
+                    f"\n⚠  Couldn't get a response from the LLM ({type(e).__name__}).\n"
+                    f"   Endpoint: {where}   Model: {self.llm.model}\n"
+                    f"   {e}\n"
+                    f"   Check that your endpoint is running and the model name exists\n"
+                    f"   (config: ~/.config/baish/config.toml)."
+                )
+                print(msg)
+                # Drop the user turn we just appended so a retry doesn't
+                # leave a dangling message in the history.
+                conversation.pop()
+                return msg
 
             # No tool calls → LLM has a final answer
             if not response.tool_calls:
@@ -215,6 +235,8 @@ class Agent:
                 dangerous_patterns=self._dangerous,
                 confirm_all=self._confirm_all,
                 audit_log_fn=self._audit_log,
+                auth_cache_minutes=self._ssh_cfg.get("timeout_minutes"),
+                strict_host_keys=self._ssh_cfg.get("strict_host_keys", False),
             )
             return output
 

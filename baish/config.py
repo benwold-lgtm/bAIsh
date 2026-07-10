@@ -61,7 +61,7 @@ DEFAULTS: dict = {
     "llm": {
         "provider": "openai_compat",
         "endpoint": "http://localhost:11434/v1",
-        "model": "gemma4:26b",
+        "model": "qwen2.5-coder:32b",
         "api_key": "ollama",
     },
     "shell": {
@@ -80,6 +80,7 @@ DEFAULTS: dict = {
     },
     "ssh": {
         "timeout_minutes": 5,
+        "strict_host_keys": False,
         "hosts": {},
     },
 }

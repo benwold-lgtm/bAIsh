@@ -25,6 +25,8 @@ class LLMClient:
         llm_cfg = config["llm"]
         self.model = llm_cfg["model"]
         self.provider = llm_cfg.get("provider", "openai_compat")
+        # Kept for error messages ("couldn't reach the LLM at ...").
+        self.endpoint = "Anthropic API" if self.provider == "anthropic" else llm_cfg.get("endpoint", "")
 
         if self.provider == "anthropic":
             from anthropic import Anthropic

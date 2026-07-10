@@ -113,6 +113,8 @@ def ssh_command(
     dangerous_patterns: list[str] = None,
     confirm_all: bool = False,
     audit_log_fn=None,
+    auth_cache_minutes: Optional[int] = None,
+    strict_host_keys: bool = False,
 ) -> tuple[str, bool]:
     """
     Execute a command on a remote host via SSH.
@@ -126,6 +128,10 @@ def ssh_command(
         dangerous_patterns: List of dangerous command patterns
         confirm_all: Confirm all commands before running
         audit_log_fn: Function to call for audit logging
+        auth_cache_minutes: How long a successful auth is remembered
+            ([ssh] timeout_minutes in config; 0 = re-verify every command)
+        strict_host_keys: Verify remote host keys against known_hosts
+            ([ssh] strict_host_keys in config; off by default for home-lab use)
 
     Returns:
         (output, success) tuple
@@ -133,6 +139,8 @@ def ssh_command(
     try:
         ssh_hosts_config = ssh_hosts_config or {}
         dangerous_patterns = dangerous_patterns or []
+        if auth_cache_minutes is not None:
+            _ssh_auth_cache.timeout = timedelta(minutes=auth_cache_minutes)
 
         # Look up in pre-configured hosts if not provided
         if host in ssh_hosts_config:
@@ -188,8 +196,13 @@ def ssh_command(
         else:
             print(f"  $ {user}@{host}: {command}")
 
-        # Build SSH command arguments
-        ssh_args = ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"]
+        # Build SSH command arguments. Host-key verification is off by default
+        # (home-lab convenience); [ssh] strict_host_keys = true restores the
+        # normal known_hosts check so a machine-in-the-middle is detectable.
+        if strict_host_keys:
+            ssh_args = ["-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes"]
+        else:
+            ssh_args = ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"]
         if key_path:
             key_expanded = Path(key_path).expanduser()
             if not key_expanded.exists():

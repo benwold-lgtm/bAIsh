@@ -3,7 +3,7 @@
 An AI-powered Linux shell. Type plain English — bAIsh runs an agentic loop that gathers real system state, executes diagnostics, and interprets results, all from your terminal.
 
 ```
-(AI) user@server:~$ my kubernetes pod keeps restarting, what's wrong?
+(AI) user@host:~$ my kubernetes pod keeps restarting, what's wrong?
   $ kubectl get pods -A
   $ kubectl describe pod api-6d4b8f9c7-xk2p9 -n production
   $ kubectl logs api-6d4b8f9c7-xk2p9 -n production --previous
@@ -34,7 +34,7 @@ bAIsh routes natural language to an LLM that can call four tools: `run_command`,
 ## Install
 
 ```bash
-git clone https://github.com/benwold/bAIsh.git
+git clone https://github.com/benwold-lgtm/bAIsh.git
 cd bAIsh
 python3 -m venv venv
 source venv/bin/activate
@@ -43,8 +43,10 @@ pip install -r requirements.txt
 
 > **pipx** users (recommended for CLI tools):
 > ```bash
-> pipx install git+https://github.com/benwold/bAIsh.git
+> pipx install git+https://github.com/benwold-lgtm/bAIsh.git
 > ```
+> This puts a `baish` command on your PATH — use it anywhere you see
+> `python3 -m baish` below.
 
 ---
 
@@ -88,9 +90,9 @@ python3 -m baish
 The prompt looks like a normal shell. Type plain English or normal shell commands — bAIsh detects which is which.
 
 ```
-(AI) user@server:~$ show me what's eating disk space under /var
-(AI) user@server:~$ ls -lh /var/log          # direct commands pass through as-is
-(AI) user@server:~$ exit
+(AI) user@host:~$ show me what's eating disk space under /var
+(AI) user@host:~$ ls -lh /var/log          # direct commands pass through as-is
+(AI) user@host:~$ exit
 ```
 
 ### One-shot mode
@@ -180,7 +182,7 @@ api_key = "BSA..."   # omit or leave blank to use DuckDuckGo
 - Runs as the current user — no privilege escalation
 - Every command is visible before it runs (`$ command` printed to terminal)
 - Dangerous operations require explicit `[y]` confirmation, with a plain-language reason for *why* the command is flagged (e.g. “Recursive or forced delete — can permanently erase files and folders”)
-- All inputs and executed commands are logged to `~/.baish_history`
+- All inputs and agent actions are logged to `~/.baish_audit.log` (prompt history lives in `~/.baish_history`); both files are created private (0600)
 - The LLM is instructed not to exceed the user's permission level
 
 Detection targets the operation regardless of flag spelling (`rm -rf`, `rm --recursive --force`, …). Add your own rules with `extra_dangerous_patterns` in `config.toml` — they’re appended to the built-ins, never replacing them. See [config.example.toml](config.example.toml).

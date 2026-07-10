@@ -1,7 +1,8 @@
 # bAIsh Configuration Example
-# Copy to ~/.config/baish/config.toml and edit for your setup
+# Copy to ~/.config/baish/config.toml and edit for your setup:
 #
-# cp ~/bAIsh/config.example.toml ~/.config/baish/config.toml
+#   mkdir -p ~/.config/baish
+#   cp config.example.toml ~/.config/baish/config.toml
 
 # =============================================================================
 # LLM Provider — uncomment ONE block below and remove or comment the others
@@ -10,13 +11,13 @@
 # --- Ollama (local, default — works out of the box if Ollama is running) ---
 [llm]
 endpoint = "http://localhost:11434/v1"
-model    = "gemma4:26b"
-api_key  = "ollama"           # Ollama ignores this value, but the field is required
+model    = "qwen2.5-coder:32b"   # any tool-calling model you have pulled works
+api_key  = "ollama"              # Ollama ignores this value, but the field is required
 
 # --- Ollama on a remote host (e.g., a dedicated GPU machine on LAN) ---
 # [llm]
-# endpoint = "http://gpu-node:11434/v1"
-# model    = "gemma4:26b"
+# endpoint = "http://gpu-box.example.lan:11434/v1"
+# model    = "qwen2.5-coder:32b"
 # api_key  = "ollama"
 
 # --- OpenAI (GPT-4o, GPT-4.1, etc.) ---
@@ -119,9 +120,15 @@ safe_search  = "off"  # off, moderate, strict (Brave only)
 # =============================================================================
 
 [ssh]
-# How long (minutes) to keep SSH connections alive between queries.
-# Set to 0 to close immediately after each command.
+# How long (minutes) a successful SSH authentication is remembered, so repeated
+# commands to the same host skip the connection pre-check. Each command still
+# runs over a fresh ssh process. Set to 0 to re-verify on every command.
 timeout_minutes = 5
+
+# Verify remote host keys (known_hosts) before connecting. Off by default for
+# home-lab convenience; turn ON when any target host is reachable from an
+# untrusted network — without it, SSH cannot detect a machine-in-the-middle.
+strict_host_keys = false
 
 # Pre-configured remote hosts (optional).
 # Allows shorthand: "@gpu-node what's the CPU usage?" instead of full hostname.
@@ -130,8 +137,8 @@ timeout_minutes = 5
 #
 # Example:
 # [ssh.hosts]
-# gpu-node = { host = "192.0.2.10", user = "user", key = "~/.ssh/id_rsa" }
-# prod_api = { host = "api.prod.internal", user = "ubuntu" }  # uses default key
+# gpu-node = { host = "gpu.example.lan", user = "user", key = "~/.ssh/id_rsa" }
+# prod_api = { host = "api.example.com", user = "ubuntu" }  # uses default key
 #
 # Then use in bAIsh:
 #   (AI) user@host:~$ @gpu-node what processes are running?

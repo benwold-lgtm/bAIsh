@@ -53,16 +53,32 @@ Then use simple shorthand:
 (AI) user@local-machine:~$ @api-server show me recent error logs
 ```
 
-### 3. Connection Pooling
+### 3. Authentication cache
 
-By default, bAIsh keeps SSH connections open for **5 minutes** to avoid reconnection overhead when running multiple commands on the same host.
+Each command runs over a fresh `ssh` process, but before the first command to a
+host bAIsh runs a quick connectivity/auth pre-check. A successful check is
+remembered for **5 minutes**, so follow-up commands to the same host skip it.
 
 Adjust this in your config:
 
 ```toml
 [ssh]
-timeout_minutes = 5    # 0 to close immediately after each command
+timeout_minutes = 5    # 0 to re-verify before every command
 ```
+
+### 4. Host-key verification
+
+For home-lab convenience bAIsh defaults to `StrictHostKeyChecking=no` (no
+known_hosts check). If any target host is reachable from an untrusted network,
+turn verification on — without it SSH cannot detect a machine-in-the-middle:
+
+```toml
+[ssh]
+strict_host_keys = true   # verify against ~/.ssh/known_hosts
+```
+
+With it on, connect to each host once manually (`ssh user@host`) to accept its
+key before using it from bAIsh.
 
 ## How It Works
 
@@ -81,7 +97,7 @@ timeout_minutes = 5    # 0 to close immediately after each command
 - **No privilege escalation**: Runs as the SSH user, respects their permissions
 - **Dangerous patterns apply**: Same safety gates (`rm -rf`, `DROP TABLE`, etc.) on remote commands
 - **Audit log**: Every SSH attempt is logged with timestamp and command
-- **Connection security**: `StrictHostKeyChecking=no` for convenience; hardened config recommended for production
+- **Connection security**: host-key checking is off by default for convenience; set `strict_host_keys = true` (see above) anywhere machine-in-the-middle is a realistic risk
 
 ### Recommended: Dedicated SSH Keys
 
@@ -116,11 +132,8 @@ You pressed Ctrl+C during username prompt. Try again.
 
 - Host is unreachable or SSH port is blocked
 - Network connectivity issue
-- Increase timeout in config if remote commands are slow
-
-### SSH connection won't close
-
-Default timeout is 5 minutes. Set `timeout_minutes = 1` for faster cleanup.
+- Note: each remote command has a fixed 30-second execution timeout — long-running
+  commands should be backgrounded or split up
 
 ## Examples
 
@@ -174,7 +187,9 @@ The API service is running normally:
 - No interactive shell sessions (commands only)
 - No port forwarding or socks proxy
 - Large command outputs are truncated at 20,000 bytes
-- SSH master connection pooling not used (each command over fresh SSH)
+- Remote commands have a fixed 30-second execution timeout
+- SSH master connection pooling not used (each command over fresh SSH; only the
+  auth pre-check result is cached — see "Authentication cache" above)
 - No agent-based password caching (keys only)
 
 ## Future Enhancements
